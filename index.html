@@ -402,6 +402,13 @@ document.documentElement.setAttribute("data-theme","dark");
   </div>
 </div>
 
+<!-- When Deriv's sign-in comes back without a connection (owner, 17 Dec 2026): plain words, the same
+     sign-in again by itself (three times at most), then the way to support. Filled by connect.js. -->
+<div class="sheet" id="connect-retry" hidden>
+  <div class="sheet-back" data-retry-close></div>
+  <div class="sheet-card retry-card" id="connect-retry-card" role="status" aria-live="polite"></div>
+</div>
+
 <script src="/deriv.js"></script>
 <script src="/main.js" defer></script>
 <script src="/connect.js"></script>

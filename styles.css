@@ -310,6 +310,17 @@ ul, ol, dl { margin: 0; padding: 0; list-style: none; }
 .choice-actions { display: grid; gap: 10px; margin-top: 22px; }
 .choice-actions .btn { width: 100%; }
 
+/* The note when Deriv's sign-in comes back without a connection (#connect-retry, connect.js): a count and
+   a 4-second bar before the same sign-in starts again by itself; after three, the way to support. */
+.retry-head { display: flex; align-items: center; gap: 12px; font-size: 1.05rem; font-weight: 700; color: var(--ink); }
+.retry-spin { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--line-hi); border-top-color: var(--blue); animation: retry-spin .8s linear infinite; }
+@keyframes retry-spin { to { transform: rotate(360deg); } }
+.retry-count { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.retry-card p { margin-top: 12px; font-size: 14.5px; line-height: 1.55; color: var(--ink-muted); }
+.retry-bar { margin-top: 18px; height: 4px; border-radius: 999px; overflow: hidden; background: var(--line); }
+.retry-bar > i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--blue); transition: width 4s linear; }
+.retry-bar.go > i { width: 100%; }
+
 .grp + .grp { margin-top: 18px; }
 .grp-t {
   font-size: 11px;
