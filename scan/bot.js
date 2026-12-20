@@ -1730,7 +1730,11 @@
       r.unpaid = round2(r.unpaid + pay);
       showOwed(r.account, res, pay);
       // Only a payout moves the balance: a loss's booking pays nothing, so nothing waits on it.
-      res.final.then(function (f) { r.unpaid = round2(r.unpaid - pay); if (pay > 0 || (f && f.won)) r.bookedAt = Date.now(); if (f) correct(r, f.id, f); });
+      // pay is the loop's own variable, and the next trade sets it again before this
+      // booking lands: keep this trade's own figure for it.
+      (function (pay) {
+        res.final.then(function (f) { r.unpaid = round2(r.unpaid - pay); if (pay > 0 || (f && f.won)) r.bookedAt = Date.now(); if (f) correct(r, f.id, f); });
+      })(pay);
       r.stake = res.won ? r.stake0 : round2(r.stake * r.mult);
       saveRun(r);
       paintRun();
