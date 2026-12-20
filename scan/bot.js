@@ -1728,12 +1728,21 @@
       // A win decided at its exit tick is paid out when Deriv books it.
       var pay = res.won ? round2(res.stake + res.pl) : 0;
       r.unpaid = round2(r.unpaid + pay);
+      showOwed(r.account, res, pay);
       // Only a payout moves the balance: a loss's booking pays nothing, so nothing waits on it.
       res.final.then(function (f) { r.unpaid = round2(r.unpaid - pay); if (pay > 0 || (f && f.won)) r.bookedAt = Date.now(); if (f) correct(r, f.id, f); });
       r.stake = res.won ? r.stake0 : round2(r.stake * r.mult);
       saveRun(r);
       paintRun();
     }
+  }
+
+  /** The balance on screen counts a win until Deriv's own does (deriv.js). Only what is shown:
+   *  the run's sums never read it. (Its own function: each trade keeps its own contract.) */
+  function showOwed(account, res, pay) {
+    if (!(pay > 0) || res.booked || !D.oweOn) return;
+    D.oweOn(account, res.id, pay);
+    res.final.then(function () { D.paidOn(account, res.id); });
   }
 
   /** A trade is decided at its exit tick, but Deriv pays a win out only when it books the
@@ -2013,6 +2022,7 @@
           settled = true;
           clearTimeout(guard);
           v.final = final;
+          v.booked = !!isFinal;          // booked already: the balance has its payout
           resolve(v);
           if (isFinal) { finalResolve(v); close(); }
           else tail = setTimeout(function () { finalResolve(null); close(); }, 30000);

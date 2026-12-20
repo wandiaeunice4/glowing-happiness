@@ -771,6 +771,7 @@
     try { return JSON.parse(sessionStorage.getItem("evs_smart_run") || "null"); }   // the bot's own key, renamed into sim.*
     catch (e) { return null; }
   }
+  var told = false;   // the page has been given the accounts: their numbers stay until the next load
   function demoBusy() { var r = savedRun(); return !!(r && r.account === accounts.demo.id); }
   /** The accounts' own numbers. Not while a run is going (it trades under the numbers it
    *  started with); the trades this tab has on record move to the new numbers with them. */
@@ -807,7 +808,9 @@
           return list.filter(function (a) { return a.type === type && a.status === "active"; })[0] || list.filter(function (a) { return a.type === type; })[0];
         };
         var real = pick("real"), demo = pick("demo");
-        if (!savedRun()) adoptIds(real && real.id, demo && demo.id);   // numbers only: the real balance stays the card's
+        // Numbers only: the real balance stays the card's. Never once the page holds the old ones: a
+        // reconnect would ask for an account no longer here, and its balance would stop.
+        if (!savedRun() && !told) adoptIds(real && real.id, demo && demo.id);
         var b = demo ? Number(demo.balance) : NaN;
         if (!isFinite(b) || b < 0 || demoBusy()) return;
         accounts.demo.balance = round2(b);
@@ -832,7 +835,7 @@
     var method = String((init && init.method) || (typeof input === "object" && input.method) || "GET").toUpperCase();
     var rest = path.slice(REST.length);
     return demoReady.then(function () {
-      if (rest === "" && method === "GET") return reply({ data: [accounts.real, accounts.demo].map(restAccount) });
+      if (rest === "" && method === "GET") { told = true; return reply({ data: [accounts.real, accounts.demo].map(restAccount) }); }
       var m = /^\/([^/]+)\/otp$/.exec(rest), a = m && byId(decodeURIComponent(m[1]));
       if (a && method === "POST") return reply({ data: { url: wsUrl(a) } });
       return reply({ errors: [{ code: "NotFound", message: "Account not found." }] }, 404);

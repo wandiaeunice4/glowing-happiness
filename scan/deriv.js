@@ -327,6 +327,21 @@
     paint();
   }
 
+  /** The balance as shown: Deriv's own, plus what a run has won and Deriv has not booked yet
+   *  (Feed.owe). Only for the eye: everything that counts with a balance reads a.balance. */
+  function shownBalance(a) {
+    var f = feeds[a.id];
+    if (a.balance == null || !f || !f.owed.length) return a.balance;
+    return f.owed.reduce(function (sum, o) { return o.came ? sum : sum + o.pay; }, Number(a.balance));
+  }
+  function paintAmt() {
+    var a = account(picked);
+    if (!a) return;
+    $("acctAmt").textContent = money(shownBalance(a), a.currency);
+    $("acctBtn").setAttribute("aria-label", kindOf(a) + " " + money(shownBalance(a), a.currency));
+    if (!$("acctMenu").hidden) paintMenu();
+  }
+
   function paint() {
     var a = account(picked);
     if (!a) return;
@@ -337,9 +352,7 @@
     box.classList.toggle("is-live", !!(f && f.live));
     box.classList.toggle("is-wait", !!(f && !f.live && f.started));
     $("acctKind").textContent = kindOf(a);
-    $("acctAmt").textContent = money(a.balance, a.currency);
-    $("acctBtn").setAttribute("aria-label", kindOf(a) + " " + money(a.balance, a.currency));
-    if (!$("acctMenu").hidden) paintMenu();
+    paintAmt();
     // Anything else on the page that shows the account (the bot) follows it.
     try { global.dispatchEvent(new CustomEvent("evs:account")); } catch (e) {}
   }
@@ -355,7 +368,7 @@
         ' aria-checked="' + (a.id === picked) + '"' + (a.status !== "active" ? " disabled" : "") + ">" + CHECK +
         '<span class="tbal-row-t"><span class="tbal-row-k">' + esc(real ? T("Real account") : T("Demo account")) + "</span>" +
         '<span class="tbal-row-id" translate="no">' + esc(a.id) + (a.status !== "active" ? " · " + esc(T("inactive")) : "") + "</span></span>" +
-        '<span class="tbal-row-v" translate="no">' + esc(money(a.balance, a.currency)) + "</span></button>";
+        '<span class="tbal-row-v" translate="no">' + esc(money(shownBalance(a), a.currency)) + "</span></button>";
     }).join("");
   }
 
@@ -416,7 +429,43 @@
     this.spent = [];         // when each budgeted request went (see the budget below)
     this.queue = [];         // requests waiting for room in it
     this.qTimer = 0;
+    this.owed = [];          // wins decided but not booked yet: { id, pay, came: the balance has it } (see owe)
+    this.staked = 0;         // the last buy's price, until the balance shows it
+    this.early = 0;          // a rise no win explained, since the last buy
   }
+
+  /* ── a win's payout, shown until Deriv's balance has it ──────────────────
+     A trade is decided at its exit tick; Deriv pays the win 1 to 7 seconds later, and the new
+     balance comes BEFORE the message that the contract is sold. So what is owed leaves the figure
+     when the balance itself rises by it, not when the sale is announced: never counted twice. Any
+     move it cannot explain, or the line dropping, leaves Deriv's balance alone on screen. */
+  function same(x, y) { return Math.abs(x - y) < 0.005; }
+  Feed.prototype.owe = function (id, pay) {
+    if (!(pay > 0) || !this.live) return;
+    if (this.early && same(this.early, pay)) { this.early = 0; return; }   // already in the balance
+    this.owed.push({ id: String(id), pay: pay, came: false });
+    paintAmt();
+  };
+  /** Deriv has booked it (or its line went): whatever the balance said, nothing is owed for it. */
+  Feed.prototype.paid = function (id) {
+    var o = this.owed.filter(function (x) { return x.id === String(id); })[0];
+    if (!o) return;
+    this.owed.splice(this.owed.indexOf(o), 1);
+    // Booked out of turn: the rise put down to another win of the same size was this one's.
+    var twin = !o.came && this.owed.filter(function (x) { return x.came && same(x.pay, o.pay); })[0];
+    if (twin) twin.came = false;
+    paintAmt();
+  };
+  /** Deriv's balance went from `was` to `now`: what it has paid is owed no longer. */
+  Feed.prototype.moved = function (was, now) {
+    var d = now - Number(was), st = this.staked, due = this.owed.filter(function (o) { return !o.came; });
+    if (Math.abs(d) < 1e-9) return;
+    if (st && same(-d, st)) { this.staked = 0; return; }                              // the next trade's stake
+    for (var i = 0; i < due.length; i++) if (same(due[i].pay, d)) { due[i].came = true; return; }
+    for (i = 0; st && i < due.length; i++) if (same(due[i].pay - st, d)) { due[i].came = true; this.staked = 0; return; }   // both at once
+    this.owed = [];
+    if (d > 0) this.early = d;
+  };
   /** Resolves once the socket is open, or rejects after `ms`. */
   Feed.prototype.whenOpen = function (ms) {
     var self = this;
@@ -503,6 +552,7 @@
     this.streams[id] = onMsg;
     try { this.ws.send(JSON.stringify(Object.assign({}, req, { req_id: id }))); }
     catch (e) { delete this.streams[id]; return 0; }
+    if (req.buy !== undefined) { this.staked = Number(req.price) || 0; this.early = 0; }
     if (budgeted(req)) this.spent.push(Date.now());   // a buy: counted in the budget (room() was asked first)
     return id;
   };
@@ -511,6 +561,7 @@
   Feed.prototype.failAll = function () {
     var p = this.pending, s = this.streams;
     this.pending = {}; this.streams = {};
+    this.owed = []; this.staked = 0; this.early = 0;
     Object.keys(p).forEach(function (k) { clearTimeout(p[k].timer); p[k].reject(new Error("The connection to Deriv dropped.")); });
     Object.keys(s).forEach(function (k) { try { s[k]({ closed: true }); } catch (e) {} });
   };
@@ -546,7 +597,7 @@
       }
       if (m.msg_type === "balance" && m.balance) {
         var a = account(self.id);
-        if (a) { a.balance = Number(m.balance.balance); if (m.balance.currency) a.currency = m.balance.currency; a.at = Date.now(); }
+        if (a) { self.moved(a.balance, Number(m.balance.balance)); a.balance = Number(m.balance.balance); if (m.balance.currency) a.currency = m.balance.currency; a.at = Date.now(); }
         self.live = true;
         self.tries = 0;
         paint();
@@ -761,6 +812,10 @@
       var sid = f.stream(req, onMsg);
       return sid ? { end: function () { f.endStream(sid); } } : null;
     },
+    /** A win decided but not booked yet: the figure on screen counts its payout until Deriv's
+     *  balance does. Nothing here changes the balance the bot reads (current, accountOf). */
+    oweOn: function (id, contract, pay) { var f = feeds[id]; if (f) f.owe(contract, pay); },
+    paidOn: function (id, contract) { var f = feeds[id]; if (f) f.paid(contract); },
     whenOpenOn: function (id, ms) {
       var f = feeds[id];
       return f ? f.whenOpen(ms) : Promise.reject(new Error("No live connection for this account yet."));

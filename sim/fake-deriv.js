@@ -386,14 +386,14 @@
     }, 60);
   }
 
-  /** A reply, after the wire has taken its share of the time. */
-  FakeSocket.prototype.emit = function (obj) {
+  /** A reply, after the wire has taken its share of the time (`wait`, when the order matters). */
+  FakeSocket.prototype.emit = function (obj, wait) {
     var self = this;
     var wire = JSON.stringify(obj);
     setTimeout(function () {
       if (self.readyState !== 1 || !self.onmessage) return;
       self.onmessage({ data: wire });
-    }, latency());
+    }, wait == null ? latency() : wait);
   };
 
   /** Ticks are not replies — they arrive when the market says so. */
@@ -721,6 +721,11 @@
        actually true. */
     persistBalance();
 
+    /* The new balance first, the result just after it, as Deriv does: a page that closes its
+       line on the result (a take profit reached) has the final balance by then. */
+    var wait = latency();
+    this.emit({ msg_type: "balance", balance: { balance: balance, currency: currency } }, wait - 100);
+
     /* Announced down the per-contract subscription if one was opened, and down
        the blanket one if that is what the page is using. A real Deriv sends it
        on both; the page is responsible for counting it once. */
@@ -743,9 +748,7 @@
         current_spot_display_value: quote.toFixed(m.dec),
         sell_price: returned
       }
-    });
-
-    this.emit({ msg_type: "balance", balance: { balance: balance, currency: currency } });
+    }, wait);
   };
 
   /* ── standing in for deriv.js ────────────────────────────────────────── */

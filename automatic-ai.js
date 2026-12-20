@@ -140,7 +140,8 @@
         ? window.EvieCurrency.bare(s.currentStake || 0, s.currency)
         : Number(s.currentStake || 0).toFixed(2);
       $("s-market").textContent = s.market || "—";
-      if (s.balance != null) balanceEl.textContent = money(s.balance, s.currency);
+      // Not s.balance: the engine's copy can be older than the screen (0 at the start, the figure
+      // before the payout at a settle). The balance shown is Deriv's own stream: updateBalance.
     },
 
     updateTargets: function (market, target) {
